@@ -2,7 +2,9 @@ import { type ILogger, createLogger } from '@openpanel/logger';
 import { db } from '../../index';
 import { ch } from '../clickhouse/client';
 import { chMigrationClient } from '../clickhouse/migration';
+import sqlstring from 'sqlstring';
 import { refreshMaterializedColumnsCache } from './chart.service';
+import { isSafePropertyKey } from './property-name';
 
 // Pain signal for one property, read from system.query_log.
 interface PropertyPain {
@@ -373,6 +375,13 @@ export class MaterializeColumnsService {
     candidate: MaterializedColumnCandidate,
   ): Promise<void> {
     const { targetTable, columnName, propertyKey, stats } = candidate;
+    if (!isSafePropertyKey(propertyKey)) {
+      this.logger.warn('Skipping materialization of an unsafe property key', {
+        targetTable,
+        propertyKey,
+      });
+      return;
+    }
     this.logger.info(`Materializing column: ${targetTable}.${columnName}`, {
       reason: candidate.reason,
     });
@@ -382,7 +391,7 @@ export class MaterializeColumnsService {
         query: `
           ALTER TABLE ${targetTable}
           ADD COLUMN IF NOT EXISTS \`${columnName}\` String
-          MATERIALIZED properties['${propertyKey}']
+          MATERIALIZED properties[${sqlstring.escape(propertyKey)}]
         `,
       });
 

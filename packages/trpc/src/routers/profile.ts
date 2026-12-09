@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import {
   TABLE_NAMES,
+  assertSafeColumnName,
   chQuery,
   createSqlBuilder,
   getProfileById,
@@ -184,7 +185,7 @@ export const profileRouter = createTRPCRouter({
           property.replace(/^properties\./, '').replace('.*.', '.%.'),
         )}))) as values`;
       } else {
-        sb.select.values = `${property} as values`;
+        sb.select.values = `${assertSafeColumnName(property)} as values`;
       }
 
       const profiles = await chQuery<{ values: string[] }>(getSql());

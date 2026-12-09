@@ -11,6 +11,7 @@ import { ChartEngine } from '@openpanel/db';
 import { getCache } from '@openpanel/redis';
 import { zChartInputAI } from '@openpanel/validation';
 import { tool } from 'ai';
+import sqlstring from 'sqlstring';
 import { z } from 'zod';
 
 export function getReport({
@@ -339,7 +340,7 @@ export function getEvents({
 
       if (input.properties) {
         for (const [key, value] of Object.entries(input.properties)) {
-          builder.where(`properties['${key}']`, '=', value);
+          builder.where(`properties[${sqlstring.escape(key)}]`, '=', value);
         }
       }
 
@@ -428,7 +429,7 @@ export function getSessions({
 
       if (input.properties) {
         for (const [key, value] of Object.entries(input.properties)) {
-          builder.where(`properties['${key}']`, '=', value);
+          builder.where(`properties[${sqlstring.escape(key)}]`, '=', value);
         }
       }
 

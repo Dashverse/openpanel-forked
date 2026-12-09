@@ -23,6 +23,7 @@ import { db } from '../prisma-client';
 // query builders, never at module init), so the chart.service ⇄ cohort.service
 // cycle resolves via ESM live bindings.
 import { getSelectPropertyKey } from './chart.service';
+import { assertSafePropertyName } from './property-name';
 import { operatorClause } from './filter-operators';
 
 /**
@@ -43,10 +44,10 @@ function buildTimeConstraint(timeframe: Timeframe): string {
     const end = timeframe.end || 'now()';
 
     if (timeframe.end) {
-      return `created_at BETWEEN toDate('${start}') AND toDate('${end}')`;
+      return `created_at BETWEEN toDate(${sqlstring.escape(start)}) AND toDate(${sqlstring.escape(end)})`;
     } else {
       // "Since date" - no end date
-      return `created_at >= toDate('${start}')`;
+      return `created_at >= toDate(${sqlstring.escape(start)})`;
     }
   }
 }
@@ -319,14 +320,20 @@ function getProfileFiltersWhereClause(
       return;
     }
 
+    assertSafePropertyName(name);
+
     // Determine the column access pattern
     // Replace profile. with profiles. since we're querying the profiles table directly
     const normalizedName = name.replace(/^profile\./, 'profiles.');
     let columnAccess: string;
 
-    if (normalizedName.startsWith('profiles.properties.')) {
-      const propKey = normalizedName.replace('profiles.properties.', '');
-      columnAccess = `profiles.properties['${propKey}']`;
+    // `properties.x` here also means the profile's property: the profiles table
+    // has a `properties` map and no `properties.*` columns. Both forms may hold
+    // any key, so both are quoted map lookups; anything else is a plain column.
+    const propertyPrefix = normalizedName.match(/^(?:profiles\.)?properties\./);
+    if (propertyPrefix) {
+      const propKey = normalizedName.slice(propertyPrefix[0].length);
+      columnAccess = `profiles.properties[${sqlstring.escape(propKey)}]`;
     } else {
       // For profiles.email, profiles.first_name, etc. or any other column
       columnAccess = normalizedName;

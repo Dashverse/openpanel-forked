@@ -12,6 +12,7 @@ import {
   clix,
   conversionService,
   createSqlBuilder,
+  assertSafePropertyName,
   db,
   formatClickhouseDate,
   funnelService,
@@ -606,11 +607,11 @@ export const chartRouter = createTRPCRouter({
       const profileFields = [
         ...serie.filters
           .filter((f) => f.name.startsWith('profile.'))
-          .map((f) => f.name.replace('profile.', '')),
+          .map((f) => assertSafePropertyName(f.name).replace('profile.', '')),
         ...(input.breakdowns
           ? Object.keys(input.breakdowns)
               .filter((key) => key.startsWith('profile.'))
-              .map((key) => key.replace('profile.', ''))
+              .map((key) => assertSafePropertyName(key).replace('profile.', ''))
           : []),
       ];
 

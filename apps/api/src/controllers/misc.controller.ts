@@ -1,8 +1,10 @@
-import crypto from 'node:crypto';
+import {
+  FAVICON_PROVIDERS,
+  fetchProviderIcon,
+  hostnameFromInput,
+} from '@/utils/favicon';
 import { logger } from '@/utils/logger';
-import { parseUrlMeta } from '@/utils/parseUrlMeta';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import sharp from 'sharp';
 
 import {
   DEFAULT_IP_HEADER_ORDER,
@@ -16,31 +18,16 @@ interface GetFaviconParams {
   url: string;
 }
 
-// Configuration
 const TTL_SECONDS = 60 * 60 * 24; // 24h
-const MAX_BYTES = 1_000_000; // 1MB cap
-const USER_AGENT = 'OpenPanel-FaviconProxy/1.0 (+https://openpanel.dev)';
+const CACHED_CACHE_CONTROL = 'public, max-age=604800, immutable'; // 7d
+const FRESH_CACHE_CONTROL = 'public, max-age=3600, immutable'; // 1h
 
-// Helper functions
-function createCacheKey(url: string, prefix = 'favicon'): string {
-  const hash = crypto.createHash('sha256').update(url).digest('hex');
-  return `${prefix}:v2:${hash}`;
+// v4 is keyed by hostname. Older keys were keyed by the caller's URL and could
+// hold bytes the caller chose, so they are abandoned (they expire on their own).
+function createCacheKey(hostname: string): string {
+  return `favicon:v4:${hostname}`;
 }
 
-function validateUrl(raw?: string): URL | null {
-  try {
-    if (!raw) throw new Error('Missing ?url');
-    const url = new URL(raw);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      throw new Error('Only http/https URLs are allowed');
-    }
-    return url;
-  } catch (error) {
-    return null;
-  }
-}
-
-// Binary cache functions (more efficient than base64)
 async function getFromCacheBinary(
   key: string,
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
@@ -66,280 +53,74 @@ async function setToCacheBinary(
   ]);
 }
 
-// Fetch image with timeout and size limits
-async function fetchImage(
-  url: URL,
-): Promise<{ buffer: Buffer; contentType: string; status: number }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
+// 1x1 fully transparent RGBA PNG: the dashboard's icons have no error state,
+// so a miss renders as nothing rather than a broken image or a black square.
+const FALLBACK_IMAGE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=',
+  'base64',
+);
 
-  try {
-    const response = await fetch(url.toString(), {
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'user-agent': USER_AGENT,
-        accept: 'image/*,*/*;q=0.8',
-      },
-    });
-
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      return {
-        buffer: Buffer.alloc(0),
-        contentType: 'text/plain',
-        status: response.status,
-      };
-    }
-
-    // Size guard
-    const contentLength = Number(response.headers.get('content-length') ?? '0');
-    if (contentLength > MAX_BYTES) {
-      throw new Error(`Remote file too large: ${contentLength} bytes`);
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    // Additional size check for actual content
-    if (buffer.length > MAX_BYTES) {
-      throw new Error('Remote file exceeded size limit');
-    }
-
-    const contentType =
-      response.headers.get('content-type') || 'application/octet-stream';
-    return { buffer, contentType, status: 200 };
-  } catch (error) {
-    clearTimeout(timeout);
-    return { buffer: Buffer.alloc(0), contentType: 'text/plain', status: 500 };
-  }
-}
-
-// Check if URL is an ICO file
-function isIcoFile(url: string, contentType?: string): boolean {
-  return url.toLowerCase().endsWith('.ico') || contentType === 'image/x-icon';
-}
-function isSvgFile(url: string, contentType?: string): boolean {
-  return url.toLowerCase().endsWith('.svg') || contentType === 'image/svg+xml';
-}
-
-// Process image with Sharp (resize to 30x30 PNG)
-async function processImage(
+function sendImage(
+  reply: FastifyReply,
   buffer: Buffer,
-  originalUrl?: string,
-  contentType?: string,
-): Promise<Buffer> {
-  // If it's an ICO file, just return it as-is (no conversion needed)
-  if (originalUrl && isIcoFile(originalUrl, contentType)) {
-    logger.debug('Serving ICO file directly', {
-      originalUrl,
-      bufferSize: buffer.length,
-    });
-    return buffer;
-  }
-
-  if (originalUrl && isSvgFile(originalUrl, contentType)) {
-    logger.debug('Serving SVG file directly', {
-      originalUrl,
-      bufferSize: buffer.length,
-    });
-    return buffer;
-  }
-
-  // If buffer isnt to big just return it as well
-  if (buffer.length < 5000) {
-    logger.debug('Serving image directly without processing', {
-      originalUrl,
-      bufferSize: buffer.length,
-    });
-    return buffer;
-  }
-
-  try {
-    // For other formats, process with Sharp
-    return await sharp(buffer)
-      .resize(30, 30, {
-        fit: 'cover',
-      })
-      .png()
-      .toBuffer();
-  } catch (error) {
-    logger.warn('Sharp failed to process image, trying fallback', {
-      error: error instanceof Error ? error.message : 'Unknown error',
-      originalUrl,
-      bufferSize: buffer.length,
-    });
-
-    // If Sharp fails, try to create a simple fallback image
-    return createFallbackImage();
-  }
+  contentType: string,
+  cacheControl: string,
+) {
+  reply.header('Content-Type', contentType);
+  reply.header('Cache-Control', cacheControl);
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('Content-Security-Policy', "default-src 'none'; sandbox");
+  return reply.send(buffer);
 }
 
-// Create a simple transparent fallback image when Sharp can't process the original
-function createFallbackImage(): Buffer {
-  // 1x1 transparent PNG
-  return Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-    'base64',
-  );
-}
-
-// Process OG image with Sharp (resize to 300px width)
-async function processOgImage(
-  buffer: Buffer,
-  originalUrl?: string,
-  contentType?: string,
-): Promise<Buffer> {
-  // If buffer is small enough, return it as-is
-  if (buffer.length < 10000) {
-    logger.debug('Serving OG image directly without processing', {
-      originalUrl,
-      bufferSize: buffer.length,
-    });
-    return buffer;
-  }
-
-  try {
-    // For OG images, process with Sharp to 300px width, maintaining aspect ratio
-    return await sharp(buffer)
-      .resize(300, null, {
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .png()
-      .toBuffer();
-  } catch (error) {
-    logger.warn('Sharp failed to process OG image, trying fallback', {
-      error: error instanceof Error ? error.message : 'Unknown error',
-      originalUrl,
-      bufferSize: buffer.length,
-    });
-
-    // If Sharp fails, try to create a simple fallback image
-    return createFallbackImage();
-  }
-}
-
-// Check if URL is a direct image
-function isDirectImage(url: URL): boolean {
-  const imageExtensions = ['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'];
-  return (
-    imageExtensions.some((ext) => url.pathname.endsWith(`.${ext}`)) ||
-    url.toString().includes('googleusercontent.com')
-  );
-}
-
+/** `GET /misc/favicon?url=`: the site's icon as the icon services have it. */
 export async function getFavicon(
   request: FastifyRequest<{
     Querystring: GetFaviconParams;
   }>,
   reply: FastifyReply,
 ) {
-  try {
-    const url = validateUrl(request.query.url);
-    if (!url) {
-      return createFallbackImage();
-    }
+  const hostname = hostnameFromInput(request.query.url);
+  if (!hostname) {
+    return sendImage(reply, FALLBACK_IMAGE, 'image/png', FRESH_CACHE_CONTROL);
+  }
 
-    const cacheKey = createCacheKey(url.toString());
-
-    // Check cache first
-    const cached = await getFromCacheBinary(cacheKey);
-    if (cached) {
-      reply.header('Content-Type', cached.contentType);
-      reply.header('Cache-Control', 'public, max-age=604800, immutable');
-      return reply.send(cached.buffer);
-    }
-
-    let imageUrl: URL;
-
-    // If it's a direct image URL, use it directly
-    if (isDirectImage(url)) {
-      imageUrl = url;
-    } else {
-      // For website URLs, extract favicon from HTML
-      const meta = await parseUrlMeta(url.toString());
-      if (meta?.favicon) {
-        imageUrl = new URL(meta.favicon);
-      } else {
-        // Fallback to Google's favicon service
-        const { hostname } = url;
-        imageUrl = new URL(
-          `https://www.google.com/s2/favicons?domain=${hostname}&sz=256`,
-        );
-      }
-    }
-
-    // Fetch the image
-    const { buffer, contentType, status } = await fetchImage(imageUrl);
-
-    if (status !== 200 || buffer.length === 0) {
-      return reply.send(createFallbackImage());
-    }
-
-    // Process the image (resize to 30x30 PNG, or serve ICO as-is)
-    const processedBuffer = await processImage(
-      buffer,
-      imageUrl.toString(),
-      contentType,
+  // The cache is an optimisation: a Redis failure must not fail the lookup.
+  const cacheKey = createCacheKey(hostname);
+  const cached = await getFromCacheBinary(cacheKey).catch(() => null);
+  if (cached) {
+    return sendImage(
+      reply,
+      cached.buffer,
+      cached.contentType,
+      CACHED_CACHE_CONTROL,
     );
-
-    // Determine the correct content type for caching and response
-    const isIco = isIcoFile(imageUrl.toString(), contentType);
-    const responseContentType = isIco ? 'image/x-icon' : contentType;
-
-    // Cache the result with correct content type
-    await setToCacheBinary(cacheKey, processedBuffer, responseContentType);
-
-    reply.header('Content-Type', responseContentType);
-    reply.header('Cache-Control', 'public, max-age=3600, immutable');
-    return reply.send(processedBuffer);
-  } catch (error: any) {
-    logger.error('Favicon fetch error', {
-      error: error.message,
-      url: request.query.url,
-    });
-
-    const message =
-      process.env.NODE_ENV === 'production'
-        ? 'Bad request'
-        : (error?.message ?? 'Error');
-    reply.header('Cache-Control', 'no-store');
-    return reply.status(400).send(message);
-  }
-}
-
-export async function clearFavicons(
-  request: FastifyRequest,
-  reply: FastifyReply,
-) {
-  const redis = getRedisCache();
-  const keys = await redis.keys('favicon:*');
-
-  // Delete both the binary data and content-type keys
-  for (const key of keys) {
-    await redis.del(key);
-    await redis.del(`${key}:ctype`);
   }
 
-  return reply.status(200).send('OK');
-}
-
-export async function clearOgImages(
-  request: FastifyRequest,
-  reply: FastifyReply,
-) {
-  const redis = getRedisCache();
-  const keys = await redis.keys('og:*');
-
-  // Delete both the binary data and content-type keys
-  for (const key of keys) {
-    await redis.del(key);
-    await redis.del(`${key}:ctype`);
+  for (const provider of FAVICON_PROVIDERS) {
+    const icon = await fetchProviderIcon(provider(hostname)).catch(
+      (error: unknown) => {
+        logger.warn('Icon service fetch failed', {
+          hostname,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      },
+    );
+    if (icon) {
+      await setToCacheBinary(cacheKey, icon.buffer, icon.contentType).catch(
+        () => undefined,
+      );
+      return sendImage(
+        reply,
+        icon.buffer,
+        icon.contentType,
+        FRESH_CACHE_CONTROL,
+      );
+    }
   }
 
-  return reply.status(200).send('OK');
+  return sendImage(reply, FALLBACK_IMAGE, 'image/png', FRESH_CACHE_CONTROL);
 }
 
 export async function ping(
@@ -427,78 +208,4 @@ export async function getGeo(request: FastifyRequest, reply: FastifyReply) {
       {} as Record<string, { ip: string; header: string; geo: GeoLocation }>,
     ),
   });
-}
-
-export async function getOgImage(
-  request: FastifyRequest<{
-    Querystring: {
-      url: string;
-    };
-  }>,
-  reply: FastifyReply,
-) {
-  try {
-    const url = validateUrl(request.query.url);
-    if (!url) {
-      return getFavicon(request, reply);
-    }
-    const cacheKey = createCacheKey(url.toString(), 'og');
-
-    // Check cache first
-    const cached = await getFromCacheBinary(cacheKey);
-    if (cached) {
-      reply.header('Content-Type', cached.contentType);
-      reply.header('Cache-Control', 'public, max-age=604800, immutable');
-      return reply.send(cached.buffer);
-    }
-
-    let imageUrl: URL;
-
-    // If it's a direct image URL, use it directly
-    if (isDirectImage(url)) {
-      imageUrl = url;
-    } else {
-      // For website URLs, extract OG image from HTML
-      const meta = await parseUrlMeta(url.toString());
-      if (meta?.ogImage) {
-        imageUrl = new URL(meta.ogImage);
-      } else {
-        // No OG image found, return a fallback
-        return getFavicon(request, reply);
-      }
-    }
-
-    // Fetch the image
-    const { buffer, contentType, status } = await fetchImage(imageUrl);
-
-    if (status !== 200 || buffer.length === 0) {
-      return getFavicon(request, reply);
-    }
-
-    // Process the image (resize to 1200x630 for OG standards, or serve as-is if reasonable size)
-    const processedBuffer = await processOgImage(
-      buffer,
-      imageUrl.toString(),
-      contentType,
-    );
-
-    // Cache the result
-    await setToCacheBinary(cacheKey, processedBuffer, 'image/png');
-
-    reply.header('Content-Type', 'image/png');
-    reply.header('Cache-Control', 'public, max-age=3600, immutable');
-    return reply.send(processedBuffer);
-  } catch (error: any) {
-    logger.error('OG image fetch error', {
-      error: error.message,
-      url: request.query.url,
-    });
-
-    const message =
-      process.env.NODE_ENV === 'production'
-        ? 'Bad request'
-        : (error?.message ?? 'Error');
-    reply.header('Cache-Control', 'no-store');
-    return reply.status(400).send(message);
-  }
 }
