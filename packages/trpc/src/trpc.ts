@@ -5,7 +5,7 @@ import superjson from 'superjson';
 import { ZodError } from 'zod';
 
 import { COOKIE_OPTIONS, type SessionValidationResult } from '@openpanel/auth';
-import { runWithAlsSession } from '@openpanel/db';
+import { db, runWithAlsSession } from '@openpanel/db';
 import { getRedisCache } from '@openpanel/redis';
 import { withQueryContext } from '@openpanel/telemetry';
 import type { ISetCookie } from '@openpanel/validation';
@@ -200,6 +200,34 @@ export const protectedProcedure = t.procedure
   .use(loggerMiddleware)
   .use(sessionScopeMiddleware)
   .use(queryContextMiddleware);
+
+// For public procedures that read one project's analytics. They are public
+// only so the signed-out share page (/share/overview/$shareId) can call them;
+// everyone else needs access to the project. A signed-out caller is let in
+// only when the project's share is public and, if it has a password, the
+// share's sign-in cookie is set — the same gate the share page shows.
+// Use it after .input() and BEFORE any cache middleware: a cache hit
+// short-circuits everything after it.
+export const projectReadAccess = t.middleware(async ({ ctx, input, next }) => {
+  const projectId = (input as { projectId: string }).projectId;
+  const userId = ctx.session?.userId;
+  if (userId && (await getProjectAccess({ projectId, userId }))) {
+    return next();
+  }
+
+  const share = await db.shareOverview.findUnique({
+    where: { projectId },
+    select: { id: true, public: true, password: true },
+  });
+  const shareOpen =
+    !!share?.public &&
+    (!share.password || !!ctx.cookies?.[`shared-overview-${share.id}`]);
+  if (!shareOpen) {
+    throw TRPCAccessError('You do not have access to this project');
+  }
+
+  return next();
+});
 
 const middlewareMarker = 'middlewareMarker' as 'middlewareMarker' & {
   __brand: 'middlewareMarker';

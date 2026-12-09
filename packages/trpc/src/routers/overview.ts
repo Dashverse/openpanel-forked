@@ -15,7 +15,12 @@ import {
 import { type IChartRange, zRange } from '@openpanel/validation';
 import { format } from 'date-fns';
 import { z } from 'zod';
-import { cacheMiddleware, createTRPCRouter, publicProcedure } from '../trpc';
+import {
+  cacheMiddleware,
+  createTRPCRouter,
+  projectReadAccess,
+  publicProcedure,
+} from '../trpc';
 
 const cacher = cacheMiddleware((input, opts) => {
   const range = input.range as IChartRange;
@@ -86,12 +91,14 @@ function getCurrentAndPrevious<
 export const overviewRouter = createTRPCRouter({
   liveVisitors: publicProcedure
     .input(z.object({ projectId: z.string() }))
+    .use(projectReadAccess)
     .query(async ({ input }) => {
       return eventBuffer.getActiveVisitorCount(input.projectId);
     }),
 
   liveData: publicProcedure
     .input(z.object({ projectId: z.string() }))
+    .use(projectReadAccess)
     .use(cacher)
     .query(async ({ input }) => {
       const { timezone } = await getSettingsForProject(input.projectId);
@@ -212,6 +219,7 @@ export const overviewRouter = createTRPCRouter({
         range: zRange,
       }),
     )
+    .use(projectReadAccess)
     .use(cacher)
     .query(async ({ ctx, input }) => {
       const { timezone } = await getSettingsForProject(input.projectId);
@@ -258,6 +266,7 @@ export const overviewRouter = createTRPCRouter({
         mode: z.enum(['page', 'entry', 'exit', 'bot']),
       }),
     )
+    .use(projectReadAccess)
     .use(cacher)
     .query(async ({ input }) => {
       const { timezone } = await getSettingsForProject(input.projectId);
@@ -292,6 +301,7 @@ export const overviewRouter = createTRPCRouter({
         range: zRange,
       }),
     )
+    .use(projectReadAccess)
     .use(cacher)
     .query(async ({ input }) => {
       const { timezone } = await getSettingsForProject(input.projectId);
