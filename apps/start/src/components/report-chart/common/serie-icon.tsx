@@ -19,7 +19,9 @@ import { useMemo } from 'react';
 import { NOT_SET_VALUE } from '@openpanel/constants';
 
 import { useAppContext } from '@/hooks/use-app-context';
+import { cn } from '@/utils/cn';
 import flags from './serie-icon.flags';
+import logos from './serie-icon.logos';
 import iconsWithUrls from './serie-icon.urls';
 
 type SerieIconProps = Omit<LucideProps, 'name'> & {
@@ -30,14 +32,22 @@ function getProxyImage(url: string) {
   return `/misc/favicon?url=${encodeURIComponent(url)}`;
 }
 
-const createImageIcon = (url: string) => {
+// `direct`: a fixed logo URL the browser loads itself; otherwise a path on
+// the api (the favicon lookup).
+const createImageIcon = (url: string, direct = false) => {
   return ((_props: LucideProps) => {
     const context = useAppContext();
     return (
       <img
         alt="serie icon"
-        className="max-h-4 rounded-[2px] object-contain"
-        src={context.apiUrl?.replace(/\/$/, '') + url}
+        // A logo may be an SVG with a percentage width, which renders at 0px
+        // unless the box is fixed.
+        className={cn(
+          'max-h-4 rounded-[2px] object-contain',
+          direct && 'size-4',
+        )}
+        src={direct ? url : context.apiUrl?.replace(/\/$/, '') + url}
+        referrerPolicy={direct ? 'no-referrer' : undefined}
         loading="lazy"
         decoding="async"
       />
@@ -69,6 +79,14 @@ const mapper: Record<string, LucideIcon> = {
     (acc, [key, value]) => ({
       ...acc,
       [key]: createImageIcon(getProxyImage(value)),
+    }),
+    {},
+  ),
+
+  ...Object.entries(logos).reduce(
+    (acc, [key, value]) => ({
+      ...acc,
+      [key]: createImageIcon(value, true),
     }),
     {},
   ),

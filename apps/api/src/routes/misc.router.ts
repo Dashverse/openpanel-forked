@@ -1,7 +1,16 @@
 import * as controller from '@/controllers/misc.controller';
+import { activateRateLimiter } from '@/utils/rate-limiter';
 import type { FastifyPluginCallback } from 'fastify';
 
 const miscRouter: FastifyPluginCallback = async (fastify) => {
+  // These routes need no login. /favicon asks third-party icon services on the
+  // caller's behalf, and one dashboard page loads a few dozen icons at once.
+  await activateRateLimiter({
+    fastify,
+    max: 100,
+    timeWindow: '10 seconds',
+  });
+
   fastify.route({
     method: 'POST',
     url: '/ping',
@@ -18,24 +27,6 @@ const miscRouter: FastifyPluginCallback = async (fastify) => {
     method: 'GET',
     url: '/favicon',
     handler: controller.getFavicon,
-  });
-
-  fastify.route({
-    method: 'GET',
-    url: '/og',
-    handler: controller.getOgImage,
-  });
-
-  fastify.route({
-    method: 'GET',
-    url: '/og/clear',
-    handler: controller.clearOgImages,
-  });
-
-  fastify.route({
-    method: 'GET',
-    url: '/favicon/clear',
-    handler: controller.clearFavicons,
   });
 
   fastify.route({

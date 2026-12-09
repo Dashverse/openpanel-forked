@@ -11,7 +11,6 @@ import { ReportChart } from '@/components/report-chart';
 import { Skeleton } from '@/components/skeleton';
 import { Input } from '@/components/ui/input';
 import { TableButtons } from '@/components/ui/table';
-import { useAppContext } from '@/hooks/use-app-context';
 import { useEventQueryFilters } from '@/hooks/use-event-query-filters';
 import { useNumber } from '@/hooks/use-numer-formatter';
 import { useSearchQueryState } from '@/hooks/use-search-query-state';
@@ -147,18 +146,10 @@ const PageCard = memo(
     projectId: string;
   }) => {
     const number = useNumber();
-    const { apiUrl } = useAppContext();
     return (
       <div className="card">
         <div className="row gap-4 justify-between p-4 py-2 items-center">
           <div className="row gap-2 items-center h-16">
-            <img
-              src={`${apiUrl}/misc/og?url=${page.origin}${page.path}`}
-              alt={page.title}
-              className="size-10 rounded-sm object-cover"
-              loading="lazy"
-              decoding="async"
-            />
             <div className="col min-w-0">
               <div className="font-medium leading-[28px] truncate">
                 {page.title}
