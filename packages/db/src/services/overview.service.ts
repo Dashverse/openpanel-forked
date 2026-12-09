@@ -1,6 +1,10 @@
 import { average, sum } from '@openpanel/common';
 import { getCache } from '@openpanel/redis';
-import { type IChartEventFilter, zTimeInterval } from '@openpanel/validation';
+import {
+  type IChartEventFilter,
+  zChartEventFilter,
+  zTimeInterval,
+} from '@openpanel/validation';
 import { omit } from 'ramda';
 import { z } from 'zod';
 import { TABLE_NAMES, ch, getEventsTableForRange } from '../clickhouse/client';
@@ -31,7 +35,7 @@ type MetricsSeriesRow = MetricsRow & { date: string; total_revenue: number };
 
 export const zGetMetricsInput = z.object({
   projectId: z.string(),
-  filters: z.array(z.any()),
+  filters: z.array(zChartEventFilter),
   startDate: z.string(),
   endDate: z.string(),
   interval: zTimeInterval,
@@ -43,7 +47,7 @@ export type IGetMetricsInput = z.infer<typeof zGetMetricsInput> & {
 
 export const zGetTopPagesInput = z.object({
   projectId: z.string(),
-  filters: z.array(z.any()),
+  filters: z.array(zChartEventFilter),
   startDate: z.string(),
   endDate: z.string(),
   cursor: z.number().optional(),
@@ -56,7 +60,7 @@ export type IGetTopPagesInput = z.infer<typeof zGetTopPagesInput> & {
 
 export const zGetTopEntryExitInput = z.object({
   projectId: z.string(),
-  filters: z.array(z.any()),
+  filters: z.array(zChartEventFilter),
   startDate: z.string(),
   endDate: z.string(),
   mode: z.enum(['entry', 'exit']),
@@ -70,7 +74,7 @@ export type IGetTopEntryExitInput = z.infer<typeof zGetTopEntryExitInput> & {
 
 export const zGetTopGenericInput = z.object({
   projectId: z.string(),
-  filters: z.array(z.any()),
+  filters: z.array(zChartEventFilter),
   startDate: z.string(),
   endDate: z.string(),
   column: z.enum([

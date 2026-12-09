@@ -20,6 +20,7 @@ import type { EventMeta, Prisma } from '../prisma-client';
 import { db } from '../prisma-client';
 import { type SqlBuilderObject, createSqlBuilder } from '../sql-builder';
 import { getEventFiltersWhereClause } from './chart.service';
+import { assertSafePropertyName } from './property-name';
 import type { IServiceProfile, IServiceUpsertProfile } from './profile.service';
 import {
   getProfileById,
@@ -681,7 +682,7 @@ export async function getEventList(options: GetEventListOptions) {
     // Join profiles table if any filter uses profile fields
     const profileFilters = filters
       .filter((f) => f.name.startsWith('profile.'))
-      .map((f) => f.name.replace('profile.', ''));
+      .map((f) => assertSafePropertyName(f.name).replace('profile.', ''));
 
     if (profileFilters.length > 0) {
       sb.joins.profiles = `LEFT ANY JOIN (SELECT id, ${uniq(profileFilters.map((f) => f.split('.')[0])).join(', ')} FROM ${TABLE_NAMES.profiles} FINAL WHERE project_id = ${sqlstring.escape(projectId)}) as profile on profile.id = profile_id`;
@@ -761,7 +762,7 @@ export async function getEventsCount({
     // Join profiles table if any filter uses profile fields
     const profileFilters = filters
       .filter((f) => f.name.startsWith('profile.'))
-      .map((f) => f.name.replace('profile.', ''));
+      .map((f) => assertSafePropertyName(f.name).replace('profile.', ''));
 
     if (profileFilters.length > 0) {
       sb.joins.profiles = `LEFT ANY JOIN (SELECT id, ${uniq(profileFilters.map((f) => f.split('.')[0])).join(', ')} FROM ${TABLE_NAMES.profiles} FINAL WHERE project_id = ${sqlstring.escape(projectId)}) as profile on profile.id = profile_id`;
@@ -866,7 +867,8 @@ class EventService {
     const profileFilters =
       filters
         ?.filter((f) => f.name.startsWith('profile.'))
-        .map((f) => f.name.replace('profile.', '')) ?? [];
+        .map((f) => assertSafePropertyName(f.name).replace('profile.', '')) ??
+      [];
 
     const events = clix(this.client)
       .select<

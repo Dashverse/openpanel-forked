@@ -33,6 +33,7 @@ import {
   getCustomEventByName,
 } from './custom-event.service';
 import { buildFirstTimeSubquery, isFirstTime } from './first-time.service';
+import { assertSafeCohortId, assertSafePropertyName } from './property-name';
 
 // Cache for materialized columns mapping
 let materializedColumnsCache: Record<string, string> | null = null;
@@ -228,14 +229,14 @@ export function buildCohortMembershipQuery(
  * Get CTE name for a cohort (quoted with backticks)
  */
 export function getCohortCteName(cohortId: string): string {
-  return `\`cohort-${cohortId}\``;
+  return `\`cohort-${assertSafeCohortId(cohortId)}\``;
 }
 
 /**
  * Get table alias for a cohort (used in JOINs)
  */
 export function getCohortAlias(cohortId: string): string {
-  return `cohort_${cohortId.replace(/-/g, '_')}`;
+  return `cohort_${assertSafeCohortId(cohortId).replace(/-/g, '_')}`;
 }
 
 /**
@@ -307,6 +308,8 @@ export function getSelectPropertyKey(
     )`;
   }
 
+  assertSafePropertyName(property);
+
   if (property === 'has_profile') {
     return `if(e.profile_id != e.device_id, 'true', 'false')`;
   }
@@ -347,7 +350,7 @@ export function getSelectPropertyKey(
     return `profile.\`properties.${key}\``;
   }
 
-  return `${match}['${property.replace(new RegExp(`^${match}.`), '')}']`;
+  return `${match}[${sqlstring.escape(property.slice(match.length + 1))}]`;
 }
 
 function getChartSqlFromMaterializedView({
@@ -1448,6 +1451,8 @@ export function getEventFiltersWhereClause(
     ) {
       return;
     }
+
+    assertSafePropertyName(name);
 
     if (name === 'has_profile') {
       if (value.includes('true')) {

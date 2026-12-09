@@ -25,6 +25,7 @@ import {
   getMaterializedColumns,
   assertEventNamesExist,
 } from './chart.service';
+import { assertSafePropertyName } from './property-name';
 import { getSettingsForProject } from './organization.service';
 import { onlyReportEvents } from './reports.service';
 import {
@@ -417,7 +418,7 @@ export class FunnelService {
     return events.flatMap((e) =>
       e.filters
         ?.filter((f) => f.name.startsWith('profile.'))
-        .map((f) => f.name.replace('profile.', '')),
+        .map((f) => assertSafePropertyName(f.name).replace('profile.', '')),
     );
   }
 
@@ -808,6 +809,7 @@ export class FunnelService {
 
       // From profile breakdowns
       for (const b of breakdowns.filter((b) => b.name.startsWith('profile.'))) {
+        assertSafePropertyName(b.name);
         if (b.name.startsWith('profile.properties.')) {
           const cached = matCols[b.name];
           if (cached) {

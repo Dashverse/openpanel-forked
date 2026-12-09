@@ -23,6 +23,7 @@ import { db } from '../prisma-client';
 // query builders, never at module init), so the chart.service ⇄ cohort.service
 // cycle resolves via ESM live bindings.
 import { getSelectPropertyKey } from './chart.service';
+import { assertSafePropertyName } from './property-name';
 import { operatorClause } from './filter-operators';
 
 /**
@@ -319,6 +320,8 @@ function getProfileFiltersWhereClause(
       return;
     }
 
+    assertSafePropertyName(name);
+
     // Determine the column access pattern
     // Replace profile. with profiles. since we're querying the profiles table directly
     const normalizedName = name.replace(/^profile\./, 'profiles.');
@@ -326,7 +329,7 @@ function getProfileFiltersWhereClause(
 
     if (normalizedName.startsWith('profiles.properties.')) {
       const propKey = normalizedName.replace('profiles.properties.', '');
-      columnAccess = `profiles.properties['${propKey}']`;
+      columnAccess = `profiles.properties[${sqlstring.escape(propKey)}]`;
     } else {
       // For profiles.email, profiles.first_name, etc. or any other column
       columnAccess = normalizedName;

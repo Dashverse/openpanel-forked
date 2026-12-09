@@ -26,6 +26,7 @@ import {
   getMaterializedColumns,
   assertEventNamesExist,
 } from './chart.service';
+import { assertSafePropertyName } from './property-name';
 import { getSettingsForProject } from './organization.service';
 import { onlyReportEvents } from './reports.service';
 import {
@@ -195,6 +196,7 @@ export class ConversionService {
         const profileColumns = [
           ...new Set(
             profileFilters.flatMap((f) => {
+              assertSafePropertyName(f.name);
               if (f.name.startsWith('profile.properties.')) {
                 const cached = matCols[f.name];
                 if (cached) {
@@ -1029,6 +1031,7 @@ export class ConversionService {
       const profileColumns = [
         ...new Set(
           profileBreakdowns.flatMap((b) => {
+            assertSafePropertyName(b.name);
             if (b.name.startsWith('profile.properties.')) {
               const cached = matCols[b.name];
               if (cached) {
