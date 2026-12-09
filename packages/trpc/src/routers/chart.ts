@@ -37,11 +37,10 @@ import {
 
 import { round } from '@openpanel/common';
 import { ChartEngine } from '@openpanel/db';
-import { getProjectAccess } from '../access';
-import { TRPCAccessError } from '../errors';
 import {
   cacheMiddleware,
   createTRPCRouter,
+  projectReadAccess,
   protectedProcedure,
   publicProcedure,
 } from '../trpc';
@@ -520,26 +519,7 @@ export const chartRouter = createTRPCRouter({
     .input(zChartInput)
     // Access must be enforced BEFORE the cache layer — a cache hit short-circuits
     // the resolver, so the access check cannot live inside it.
-    .use(async ({ ctx, input, next }) => {
-      const projectId = (input as { projectId: string }).projectId;
-      const hasAccess = ctx.session.userId
-        ? !!(await getProjectAccess({
-            projectId,
-            userId: ctx.session.userId,
-          }))
-        : false;
-
-      if (!hasAccess) {
-        const share = await db.shareOverview.findFirst({
-          where: { projectId },
-        });
-        if (!share) {
-          throw TRPCAccessError('You do not have access to this project');
-        }
-      }
-
-      return next();
-    })
+    .use(projectReadAccess)
     .use(chartCacher)
     .query(async ({ input }) => {
       // Use new chart engine

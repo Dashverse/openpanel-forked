@@ -5,7 +5,12 @@ import { zCreateReference, zRange } from '@openpanel/validation';
 
 import { getProjectAccess } from '../access';
 import { TRPCAccessError } from '../errors';
-import { createTRPCRouter, protectedProcedure, publicProcedure } from '../trpc';
+import {
+  createTRPCRouter,
+  projectReadAccess,
+  protectedProcedure,
+  publicProcedure,
+} from '../trpc';
 
 export const referenceRouter = createTRPCRouter({
   getReferences: protectedProcedure
@@ -113,6 +118,7 @@ export const referenceRouter = createTRPCRouter({
         range: zRange,
       }),
     )
+    .use(projectReadAccess)
     .query(async ({ input: { projectId, ...input } }) => {
       const { timezone } = await getSettingsForProject(projectId);
       const { startDate, endDate } = getChartStartEndDate(input, timezone);
