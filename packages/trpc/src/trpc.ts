@@ -5,7 +5,7 @@ import superjson from 'superjson';
 import { ZodError } from 'zod';
 
 import { COOKIE_OPTIONS, type SessionValidationResult } from '@openpanel/auth';
-import { db, runWithAlsSession } from '@openpanel/db';
+import { InvalidPropertyNameError, db, runWithAlsSession } from '@openpanel/db';
 import { getRedisCache } from '@openpanel/redis';
 import { withQueryContext } from '@openpanel/telemetry';
 import type { ISetCookie } from '@openpanel/validation';
@@ -190,11 +190,27 @@ const queryContextMiddleware = t.middleware(
   },
 );
 
+// tRPC turns any error it does not know into a 500. A filter or property name
+// the SQL builders refuse is the caller's mistake, so answer it with a 400.
+const badInputMiddleware = t.middleware(async ({ next }) => {
+  const result = await next();
+  if (!result.ok && result.error.cause instanceof InvalidPropertyNameError) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: result.error.cause.message,
+      cause: result.error.cause,
+    });
+  }
+  return result;
+});
+
 export const publicProcedure = t.procedure
+  .use(badInputMiddleware)
   .use(loggerMiddleware)
   .use(sessionScopeMiddleware)
   .use(queryContextMiddleware);
 export const protectedProcedure = t.procedure
+  .use(badInputMiddleware)
   .use(enforceUserIsAuthed)
   .use(enforceAccess)
   .use(loggerMiddleware)

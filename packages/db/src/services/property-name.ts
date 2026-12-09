@@ -28,8 +28,18 @@ export function isSafePropertyName(name: string): boolean {
   return COLUMN_NAME.test(name);
 }
 
-function invalid(kind: string, value: unknown): Error {
-  return new Error(
+// A caller sent a name these rules refuse: a bad request, not a server fault.
+// `statusCode` is what Fastify's error handler reads; tRPC maps the class.
+export class InvalidPropertyNameError extends Error {
+  readonly statusCode = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidPropertyNameError';
+  }
+}
+
+function invalid(kind: string, value: unknown): InvalidPropertyNameError {
+  return new InvalidPropertyNameError(
     `Invalid ${kind}: ${JSON.stringify(String(value).slice(0, 100))}`,
   );
 }

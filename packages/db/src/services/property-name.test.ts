@@ -7,7 +7,11 @@ import {
   getSelectPropertyKey,
 } from './chart.service';
 import { zGetMetricsInput } from './overview.service';
-import { isSafePropertyName } from './property-name';
+import {
+  InvalidPropertyNameError,
+  assertSafePropertyName,
+  isSafePropertyName,
+} from './property-name';
 
 const filter = (name: string, value = ['x']): IChartEventFilter => ({
   id: 'f',
@@ -51,6 +55,20 @@ describe('isSafePropertyName', () => {
 
   it.each(UNSAFE_NAMES)('rejects %j', (name) => {
     expect(isSafePropertyName(name)).toBe(false);
+  });
+});
+
+describe('InvalidPropertyNameError', () => {
+  it('is what a refused name throws, and carries a 400', () => {
+    let error: unknown;
+    try {
+      assertSafePropertyName('path) OR (1');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(InvalidPropertyNameError);
+    expect(error).toMatchObject({ statusCode: 400 });
+    expect(() => getCohortAlias('x y')).toThrow(InvalidPropertyNameError);
   });
 });
 
