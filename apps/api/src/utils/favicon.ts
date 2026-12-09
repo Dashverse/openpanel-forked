@@ -104,6 +104,33 @@ const fetchHop: FetchHop = (url) =>
     headers: { 'user-agent': USER_AGENT, accept: 'image/*' },
   });
 
+// A body that is not used is cancelled so its connection is released.
+async function discard(response: Response): Promise<null> {
+  await response.body?.cancel().catch(() => undefined);
+  return null;
+}
+
+/** The body, or `null` once it passes `maxBytes`; stops reading right there. */
+async function readCapped(
+  response: Response,
+  maxBytes: number,
+): Promise<Buffer | null> {
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
 /** The icon a provider answers with, or `null`. */
 export async function fetchProviderIcon(
   providerUrl: URL,
@@ -115,15 +142,16 @@ export async function fetchProviderIcon(
     const response = await fetchOne(url);
     const location = response.headers.get('location');
     if (REDIRECT_STATUSES.has(response.status) && location) {
+      await discard(response);
       url = new URL(location, url);
       continue;
     }
-    if (response.status !== 200) return null;
+    if (response.status !== 200) return discard(response);
     if (Number(response.headers.get('content-length') ?? 0) > MAX_ICON_BYTES) {
-      return null;
+      return discard(response);
     }
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > MAX_ICON_BYTES) return null;
+    const buffer = await readCapped(response, MAX_ICON_BYTES);
+    if (!buffer) return null;
     const contentType = detectImageContentType(buffer);
     return contentType ? { buffer, contentType } : null;
   }

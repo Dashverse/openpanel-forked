@@ -53,10 +53,10 @@ async function setToCacheBinary(
   ]);
 }
 
-// 1x1 transparent PNG: the dashboard's icons have no error state, so a miss
-// renders as nothing rather than a broken image.
+// 1x1 fully transparent RGBA PNG: the dashboard's icons have no error state,
+// so a miss renders as nothing rather than a broken image or a black square.
 const FALLBACK_IMAGE = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=',
   'base64',
 );
 

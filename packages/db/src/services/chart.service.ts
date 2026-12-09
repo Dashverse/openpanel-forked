@@ -33,7 +33,11 @@ import {
   getCustomEventByName,
 } from './custom-event.service';
 import { buildFirstTimeSubquery, isFirstTime } from './first-time.service';
-import { assertSafeCohortId, assertSafePropertyName } from './property-name';
+import {
+  assertSafeCohortId,
+  assertSafeDateString,
+  assertSafePropertyName,
+} from './property-name';
 
 // Cache for materialized columns mapping
 let materializedColumnsCache: Record<string, string> | null = null;
@@ -1467,9 +1471,8 @@ export function getEventFiltersWhereClause(
       name.startsWith('properties.') ||
       name.startsWith('profile.properties.')
     ) {
-      const propertyKey = getSelectPropertyKey(name, projectId);
-      const isWildcard = propertyKey.includes('%');
       const whereFrom = getSelectPropertyKey(name, projectId);
+      const isWildcard = whereFrom.includes('%');
 
       switch (operator) {
         case 'is': {
@@ -1837,6 +1840,10 @@ export function getChartStartEndDate(
   }: Pick<IChartInput, 'endDate' | 'startDate' | 'range'>,
   timezone: string,
 ) {
+  // A caller's dates go into SQL as quoted strings in several builders.
+  if (startDate) assertSafeDateString(startDate);
+  if (endDate) assertSafeDateString(endDate);
+
   if (startDate && endDate) {
     return { startDate: startDate, endDate: endDate };
   }

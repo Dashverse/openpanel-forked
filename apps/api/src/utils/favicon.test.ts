@@ -155,6 +155,36 @@ describe('fetchProviderIcon', () => {
     expect(fetchOne).toHaveBeenCalledTimes(4);
   });
 
+  it('stops reading a body without a length once it passes the cap', async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(64 * 1024));
+      },
+    });
+    const result = await fetchProviderIcon(
+      ddg,
+      async () => new Response(body, { status: 200 }),
+    );
+    expect(result).toBeNull();
+    expect(pulled).toBeLessThan(10);
+  });
+
+  it('cancels the body of a redirect it follows', async () => {
+    const cancel = vi.fn();
+    const redirect = new Response(new ReadableStream({ cancel }), {
+      status: 302,
+      headers: { location: 'https://t1.gstatic.com/x' },
+    });
+    const fetchOne = vi
+      .fn()
+      .mockResolvedValueOnce(redirect)
+      .mockResolvedValueOnce(response(200, PNG));
+    expect(await fetchProviderIcon(google, fetchOne)).not.toBeNull();
+    expect(cancel).toHaveBeenCalled();
+  });
+
   it('refuses an icon over the size cap', async () => {
     const big = Buffer.concat([PNG, Buffer.alloc(300 * 1024)]);
     expect(

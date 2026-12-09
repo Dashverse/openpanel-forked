@@ -26,8 +26,6 @@ const data = {
   'mobile safari': 'https://www.apple.com/safari/',
   microlaunch: 'https://microlaunch.net',
   openalternative: 'https://openalternative.co',
-  'vivo browser': 'https://play-lh.googleusercontent.com/SYGXsBZOFsI4p72IoWtJiuAdp2Acv0WB4e6R1jxNcQdPcOdP1sXk_Cfcr1KBt2lzZQ=w480-h960-rw',
-  'quark': 'https://play-lh.googleusercontent.com/o__Uwu3TEsDVJ92m6zacy2GXotP2faFAlLQJOgOxYFsgoDkDYwODQ4STHY1fe0n_imlpiiUiE-QgRQaWdyi99w=w240-h480-rw',
   pinterest: 'https://www.pinterest.se',
   producthunt: 'https://www.producthunt.com',
   reddit: 'https://reddit.com',

@@ -5,9 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 // the real ones; only their database and telemetry imports are stubbed.
 
 vi.mock('@openpanel/db', async () => ({
-  InvalidPropertyNameError: (
-    await import('../../db/src/services/property-name')
-  ).InvalidPropertyNameError,
+  UnsafeQueryInputError: (await import('../../db/src/services/property-name'))
+    .UnsafeQueryInputError,
   db: {},
   runWithAlsSession: (_id: unknown, fn: () => unknown) => fn(),
   getProjectAccess: vi.fn(),

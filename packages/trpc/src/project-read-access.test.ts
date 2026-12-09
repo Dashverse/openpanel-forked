@@ -28,7 +28,7 @@ vi.mock('@openpanel/db', () => {
       reference: { findMany: mocks.findReferences },
     },
     runWithAlsSession: (_id: unknown, fn: () => unknown) => fn(),
-    InvalidPropertyNameError: class extends Error {},
+    UnsafeQueryInputError: class extends Error {},
     getProjectAccess: mocks.getProjectAccess,
     getOrganizationAccess: vi.fn(),
     getClientAccess: vi.fn(),

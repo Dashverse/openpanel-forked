@@ -259,7 +259,7 @@ export class ConversionService {
         SELECT ${selectList}
         FROM ${getEventsTableForRange(startDate)}${profileJoinClause}${aliasJoin}
         PREWHERE project_id = '${projectId}'
-          AND name = '${event.name}'
+          AND name = ${sqlstring.escape(event.name)}
           AND created_at >= toDateTime('${formatClickhouseDate(startDate)}')
           AND created_at <= toDateTime('${formatClickhouseDate(endDate)}')
         WHERE ${groupCol} != ''${filterWhere}${firstTimeWhere}${preFilterCte ? `\n          AND ${preFilterLhs} IN (SELECT ${groupCol} FROM ${preFilterCte})` : ''}
@@ -345,8 +345,8 @@ export class ConversionService {
         unionParts.push(`
           SELECT *${materializedColumnsSelect} FROM ${getEventsTableForRange(startDate)}
           WHERE project_id = '${projectId}'
-            AND name = '${event.name}'
-            AND created_at BETWEEN toDateTime('${startDate}') AND toDateTime('${endDate}')
+            AND name = ${sqlstring.escape(event.name)}
+            AND created_at BETWEEN toDateTime(${sqlstring.escape(startDate)}) AND toDateTime(${sqlstring.escape(endDate)})
         `);
       }
     });
@@ -392,9 +392,10 @@ export class ConversionService {
     const startTs = `toDateTime('${formatClickhouseDate(startDate)}')`;
     const endTs = `toDateTime('${formatClickhouseDate(endDate)}')`;
     const extendedEndTs = `toDateTime('${formatClickhouseDate(extendedEndDate)}')`;
-    const projectLiteral = projectId.replace(/'/g, "''");
-    const firstNameLiteral = firstEvent.name.replace(/'/g, "''");
-    const lastNameLiteral = lastEvent.name.replace(/'/g, "''");
+    // Quoted literals: doubling quotes alone lets a backslash end the string.
+    const projectLiteral = sqlstring.escape(projectId);
+    const firstNameLiteral = sqlstring.escape(firstEvent.name);
+    const lastNameLiteral = sqlstring.escape(lastEvent.name);
     // Bucket each open by the requested interval so we get one row per user
     // per bucket (hour / day / week / month). Previously bucketed by `toDate(o)`
     // and then re-bucketed with `toStartOfHour(toDate(...))`, which always
@@ -456,8 +457,8 @@ export class ConversionService {
         ? `filtered_profiles AS (
         SELECT DISTINCT profile_id
         FROM ${getEventsTableForRange(startDate)}
-        WHERE project_id = '${projectLiteral}'
-          AND name IN ('${firstNameLiteral}', '${lastNameLiteral}')
+        WHERE project_id = ${projectLiteral}
+          AND name IN (${firstNameLiteral}, ${lastNameLiteral})
           AND created_at >= ${startTs}
           AND created_at <= ${extendedEndTs}
           AND profile_id != ''
@@ -479,7 +480,7 @@ export class ConversionService {
       ? `al AS (
         SELECT alias, argMax(profile_id, created_at) AS canonical
         FROM ${TABLE_NAMES.alias}
-        WHERE project_id = '${projectLiteral}'
+        WHERE project_id = ${projectLiteral}
         GROUP BY alias
       ),
       `
@@ -539,8 +540,8 @@ export class ConversionService {
           ${breakdownExpr} AS b_0,
           groupArray(toDateTime64(created_at, 3)) AS opens
         FROM ${E}${aliasJoin}
-        WHERE project_id = '${projectLiteral}'
-          AND name = '${firstNameLiteral}'
+        WHERE project_id = ${projectLiteral}
+          AND name = ${firstNameLiteral}
           AND created_at >= ${startTs}
           AND created_at <= ${endTs}
           AND ${E}.profile_id != ''${firstTimeOpenGate}${filteredProfilesJoin}
@@ -552,8 +553,8 @@ export class ConversionService {
           ${resolvedPid} AS resolved_pid,
           groupArray(toDateTime64(created_at, 3)) AS finishes
         FROM ${E}${aliasJoin}
-        WHERE project_id = '${projectLiteral}'
-          AND name = '${lastNameLiteral}'
+        WHERE project_id = ${projectLiteral}
+          AND name = ${lastNameLiteral}
           AND created_at >= ${startTs}
           AND created_at <= ${extendedEndTs}
           AND ${E}.profile_id != ''${firstTimeFinishGate}
@@ -606,15 +607,15 @@ export class ConversionService {
           ${resolvedPid} AS resolved_pid,
           groupArrayIf(
             toDateTime64(created_at, 3),
-            name = '${firstNameLiteral}' AND created_at <= ${endTs}${firstTimeOpenGate}
+            name = ${firstNameLiteral} AND created_at <= ${endTs}${firstTimeOpenGate}
           ) AS opens,
           groupArrayIf(
             toDateTime64(created_at, 3),
-            name = '${lastNameLiteral}'${firstTimeFinishGate}
+            name = ${lastNameLiteral}${firstTimeFinishGate}
           ) AS finishes
         FROM ${E}${aliasJoin}
-        WHERE project_id = '${projectLiteral}'
-          AND name IN ('${firstNameLiteral}', '${lastNameLiteral}')
+        WHERE project_id = ${projectLiteral}
+          AND name IN (${firstNameLiteral}, ${lastNameLiteral})
           AND created_at >= ${startTs}
           AND created_at <= ${extendedEndTs}
           AND ${E}.profile_id != ''${filteredProfilesJoin}

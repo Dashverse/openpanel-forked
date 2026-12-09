@@ -1,14 +1,21 @@
 import type { IChartEventFilter } from '@openpanel/validation';
 import { describe, expect, it } from 'vitest';
 import {
+  getChartStartEndDate,
   getCohortAlias,
   getCohortCteName,
   getEventFiltersWhereClause,
   getSelectPropertyKey,
 } from './chart.service';
+import {
+  buildEventCriteriaQuery,
+  buildPropertyBasedCohortQuery,
+} from './cohort.service';
 import { zGetMetricsInput } from './overview.service';
 import {
-  InvalidPropertyNameError,
+  UnsafeQueryInputError,
+  assertSafeColumnName,
+  assertSafeDateString,
   assertSafePropertyName,
   isSafePropertyName,
 } from './property-name';
@@ -58,7 +65,7 @@ describe('isSafePropertyName', () => {
   });
 });
 
-describe('InvalidPropertyNameError', () => {
+describe('UnsafeQueryInputError', () => {
   it('is what a refused name throws, and carries a 400', () => {
     let error: unknown;
     try {
@@ -66,9 +73,9 @@ describe('InvalidPropertyNameError', () => {
     } catch (e) {
       error = e;
     }
-    expect(error).toBeInstanceOf(InvalidPropertyNameError);
+    expect(error).toBeInstanceOf(UnsafeQueryInputError);
     expect(error).toMatchObject({ statusCode: 400 });
-    expect(() => getCohortAlias('x y')).toThrow(InvalidPropertyNameError);
+    expect(() => getCohortAlias('x y')).toThrow(UnsafeQueryInputError);
   });
 });
 
@@ -155,5 +162,98 @@ describe('overview input', () => {
       filters: [{ name: 'path' }],
     });
     expect(parsed.success).toBe(false);
+  });
+});
+
+describe('cohort profile filters', () => {
+  const cohortSql = (name: string) =>
+    buildPropertyBasedCohortQuery('p', {
+      type: 'property',
+      criteria: { operator: 'and', properties: [filter(name)] },
+    });
+
+  it('quotes a bare properties.<key> as a profile map key', () => {
+    const sql = cohortSql('properties.x) OR 1=1 -- ');
+    expect(sql).toContain("profiles.properties['x) OR 1=1 -- '] = 'x'");
+    expect(sql).not.toContain('properties.x)');
+  });
+
+  it('quotes profile.properties.<key> the same way', () => {
+    expect(cohortSql("profile.properties.it's")).toContain(
+      "profiles.properties['it\\'s'] = 'x'",
+    );
+  });
+
+  it('keeps a plain profile column and refuses anything else', () => {
+    expect(cohortSql('profile.email')).toContain("profiles.email = 'x'");
+    expect(() => cohortSql('profile.email) OR (1')).toThrow(
+      UnsafeQueryInputError,
+    );
+  });
+
+  it('quotes absolute timeframe dates', () => {
+    const sql = buildEventCriteriaQuery('p', {
+      name: 'signup',
+      filters: [],
+      timeframe: {
+        type: 'absolute',
+        start: "2026-01-01') OR (1",
+        end: '2026-02-01',
+      },
+    } as never);
+    expect(sql).toContain("toDate('2026-01-01\\') OR (1')");
+  });
+});
+
+describe('assertSafeColumnName', () => {
+  it('takes a plain column and refuses anything else', () => {
+    expect(assertSafeColumnName('email')).toBe('email');
+    for (const name of ['properties.a b', 'cohort:x', 'email as x', '1 OR 1']) {
+      expect(() => assertSafeColumnName(name)).toThrow(UnsafeQueryInputError);
+    }
+  });
+});
+
+describe('dates', () => {
+  it.each([
+    '2026-12-01',
+    '2026-12-01 00:00:00',
+    '2026-12-01T00:00:00.000Z',
+    '2026-12-01T05:30:00+05:30',
+  ])('accepts %j', (date) => {
+    expect(assertSafeDateString(date)).toBe(date);
+  });
+
+  it.each(["2026-12-01') OR (1", '2026-12-01 x', 'now()', ''])(
+    'refuses %j',
+    (date) => {
+      expect(() => assertSafeDateString(date)).toThrow(UnsafeQueryInputError);
+    },
+  );
+
+  it('getChartStartEndDate refuses a caller date that is not a date', () => {
+    expect(() =>
+      getChartStartEndDate(
+        {
+          startDate: "2026-12-01') OR (1",
+          endDate: '2026-12-02',
+          range: 'custom',
+        },
+        'UTC',
+      ),
+    ).toThrow(UnsafeQueryInputError);
+    expect(
+      getChartStartEndDate(
+        {
+          startDate: '2026-12-01 00:00:00',
+          endDate: '2026-12-02 23:59:59',
+          range: 'custom',
+        },
+        'UTC',
+      ),
+    ).toEqual({
+      startDate: '2026-12-01 00:00:00',
+      endDate: '2026-12-02 23:59:59',
+    });
   });
 });

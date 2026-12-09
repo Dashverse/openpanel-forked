@@ -28,18 +28,19 @@ export function isSafePropertyName(name: string): boolean {
   return COLUMN_NAME.test(name);
 }
 
-// A caller sent a name these rules refuse: a bad request, not a server fault.
-// `statusCode` is what Fastify's error handler reads; tRPC maps the class.
-export class InvalidPropertyNameError extends Error {
+// A caller sent a name or date these rules refuse: a bad request, not a
+// server fault. `statusCode` is what Fastify's error handler reads; tRPC maps
+// the class.
+export class UnsafeQueryInputError extends Error {
   readonly statusCode = 400;
   constructor(message: string) {
     super(message);
-    this.name = 'InvalidPropertyNameError';
+    this.name = 'UnsafeQueryInputError';
   }
 }
 
-function invalid(kind: string, value: unknown): InvalidPropertyNameError {
-  return new InvalidPropertyNameError(
+function invalid(kind: string, value: unknown): UnsafeQueryInputError {
+  return new UnsafeQueryInputError(
     `Invalid ${kind}: ${JSON.stringify(String(value).slice(0, 100))}`,
   );
 }
@@ -47,6 +48,25 @@ function invalid(kind: string, value: unknown): InvalidPropertyNameError {
 export function assertSafePropertyName(name: string): string {
   if (!isSafePropertyName(name)) throw invalid('property name', name);
   return name;
+}
+
+/** A plain column name only: no property key, no cohort. */
+export function assertSafeColumnName(name: string): string {
+  if (typeof name !== 'string' || !COLUMN_NAME.test(name)) {
+    throw invalid('column name', name);
+  }
+  return name;
+}
+
+// Dates the caller sends (`2026-12-01`, `2026-12-01 00:00:00`, ISO 8601) are
+// written into SQL inside quotes; digits and date punctuation cannot close them.
+const DATE_STRING = /^\d{4}-\d{2}-\d{2}[0-9TZ:.+\- ]{0,25}$/;
+
+export function assertSafeDateString(value: string): string {
+  if (typeof value !== 'string' || !DATE_STRING.test(value)) {
+    throw invalid('date', value);
+  }
+  return value;
 }
 
 export function assertSafeCohortId(cohortId: string): string {
