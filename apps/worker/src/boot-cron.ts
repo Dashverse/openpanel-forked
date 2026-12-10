@@ -49,14 +49,10 @@ export async function bootCron() {
       type: 'customAlerts',
       pattern: '*/15 * * * *',
     },
-    {
-      name: 'firstEvent',
-      // Every 12h (00:00 + 12:00 UTC) instead of hourly — dashreels traffic and
-      // active product development are wound down, so the first_install
-      // backfill/promotion no longer needs an hourly pass.
-      type: 'firstEvent',
-      pattern: '0 */12 * * *',
-    },
+    // firstEvent (first_install promotion, dashreels only) is not scheduled:
+    // its query needs ~14 GiB in ClickHouse and was hitting the server memory
+    // limit (code 241), which also failed event inserts running at the same
+    // time. The job handler stays, so it can still be run on demand.
   ];
 
   if (process.env.SELF_HOSTED && process.env.NODE_ENV === 'production') {
