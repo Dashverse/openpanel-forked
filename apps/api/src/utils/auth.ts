@@ -105,19 +105,33 @@ export async function validateSdkRequest(
     throw createError('Ingestion: Profile id is blocked by project filter');
   }
 
+  let secretVerified: Promise<boolean> | undefined;
+  const isSecretVerified = () => {
+    secretVerified ??=
+      client.secret && clientSecret
+        ? getCache(
+            `client:auth:${clientId}:${Buffer.from(clientSecret).toString('base64')}`,
+            60 * 5,
+            async () => await verifyPassword(clientSecret, client.secret!),
+            true,
+          )
+        : Promise.resolve(false);
+    return secretVerified;
+  };
+
   const revenue =
     path(['payload', 'properties', '__revenue'], req.body) ??
     path(['properties', '__revenue'], req.body);
 
-  // Only allow revenue tracking if it was sent with a client secret
+  // Only allow revenue tracking with a valid client secret
   // or if the project has allowUnsafeRevenueTracking enabled
   if (
     !client.project.allowUnsafeRevenueTracking &&
-    !clientSecret &&
-    typeof revenue !== 'undefined'
+    typeof revenue !== 'undefined' &&
+    !(await isSecretVerified())
   ) {
     throw createError(
-      'Ingestion: Revenue tracking is not allowed without a client secret',
+      'Ingestion: Revenue tracking is not allowed without a valid client secret',
     );
   }
 
@@ -151,16 +165,8 @@ export async function validateSdkRequest(
     }
   }
 
-  if (client.secret && clientSecret) {
-    const isVerified = await getCache(
-      `client:auth:${clientId}:${Buffer.from(clientSecret).toString('base64')}`,
-      60 * 5,
-      async () => await verifyPassword(clientSecret, client.secret!),
-      true,
-    );
-    if (isVerified) {
-      return client;
-    }
+  if (await isSecretVerified()) {
+    return client;
   }
 
   throw createError('Ingestion: Invalid cors or secret');
