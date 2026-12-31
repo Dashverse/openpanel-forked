@@ -3,6 +3,7 @@ import type { ReplayPlayerInstance } from '@/components/sessions/replay/replay-c
 import { cn } from '@/utils/cn';
 import { Loader2Icon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { replayPlayerOptions } from './replay-utils';
 
 import 'rrweb-player/dist/style.css';
 
@@ -126,13 +127,10 @@ export function ReplayPlayer({
         player = new PlayerConstructor({
           target: containerRef.current,
           props: {
+            ...replayPlayerOptions,
             events,
             width,
             height,
-            autoPlay: false,
-            showController: false,
-            speedOption: [0.5, 1, 2, 4, 8],
-            UNSAFE_replayCanvas: true,
             skipInactive,
           },
         }) as ReplayPlayerInstance;
