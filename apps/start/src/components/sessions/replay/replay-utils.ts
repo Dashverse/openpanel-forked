@@ -1,5 +1,14 @@
 import type { IServiceEvent } from '@openpanel/db';
 
+// Fixed rrweb-player options. Do not add UNSAFE_replayCanvas: it adds
+// allow-scripts to the replay iframe's sandbox. The SDK does not record
+// canvas, so replays lose nothing without it.
+export const replayPlayerOptions = {
+  autoPlay: false,
+  showController: false,
+  speedOption: [0.5, 1, 2, 4, 8],
+};
+
 export function getEventOffsetMs(
   event: IServiceEvent,
   startTime: number,
