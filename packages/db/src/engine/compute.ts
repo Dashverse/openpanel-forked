@@ -1,7 +1,7 @@
 import { round } from '@openpanel/common';
 import { alphabetIds } from '@openpanel/constants';
 import type { IChartFormula } from '@openpanel/validation';
-import * as mathjs from 'mathjs';
+import { evaluateFormula } from './formula';
 import type { ConcreteSeries } from './types';
 
 /**
@@ -112,10 +112,7 @@ export function compute(
       // Evaluate formula for total_count
       let formulaTotalCount: number | undefined;
       try {
-        const result = mathjs
-          .parse(formula.formula)
-          .compile()
-          .evaluate(totalCountScope) as number;
+        const result = evaluateFormula(formula.formula, totalCountScope);
         formulaTotalCount =
           Number.isNaN(result) || !Number.isFinite(result)
             ? undefined
@@ -162,10 +159,7 @@ export function compute(
         // Evaluate formula
         let count: number;
         try {
-          count = mathjs
-            .parse(formula.formula)
-            .compile()
-            .evaluate(scope) as number;
+          count = evaluateFormula(formula.formula, scope);
         } catch (error) {
           count = 0;
         }
