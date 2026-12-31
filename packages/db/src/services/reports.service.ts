@@ -110,11 +110,15 @@ export function transformReport(
   };
 }
 
-export function getReportsByDashboardId(dashboardId: string) {
+export function getReportsByDashboardId(
+  dashboardId: string,
+  projectId: string,
+) {
   return db.report
     .findMany({
       where: {
         dashboardId,
+        projectId,
       },
       include: {
         layout: true,

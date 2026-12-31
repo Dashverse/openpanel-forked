@@ -94,6 +94,15 @@ const enforceUserIsAuthed = t.middleware(async ({ ctx, next }) => {
   }
 });
 
+// Whether the input parser will see `key`. Zod reads inherited properties
+// too, so match its lookup (`in`) rather than an own-property check.
+function inputHas<K extends string>(
+  key: K,
+  input: unknown,
+): input is Record<K, unknown> {
+  return typeof input === 'object' && input !== null && key in input;
+}
+
 // Only used on protected routes
 const enforceAccess = t.middleware(async ({ ctx, next, type, getRawInput }) => {
   const sessionId = ctx.session?.session?.id ?? null;
@@ -106,7 +115,7 @@ const enforceAccess = t.middleware(async ({ ctx, next, type, getRawInput }) => {
       });
     }
 
-    if (has('projectId', rawInput)) {
+    if (inputHas('projectId', rawInput)) {
       const access = await getProjectAccess({
         userId: ctx.session.userId!,
         projectId: rawInput.projectId as string,
@@ -117,7 +126,7 @@ const enforceAccess = t.middleware(async ({ ctx, next, type, getRawInput }) => {
       }
     }
 
-    if (has('organizationId', rawInput)) {
+    if (inputHas('organizationId', rawInput)) {
       const access = await getOrganizationAccess({
         userId: ctx.session.userId!,
         organizationId: rawInput.organizationId as string,

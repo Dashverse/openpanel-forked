@@ -17,7 +17,7 @@ export const reportRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input: { dashboardId, projectId }, ctx }) => {
-      return getReportsByDashboardId(dashboardId);
+      return getReportsByDashboardId(dashboardId, projectId);
     }),
   listByProject: protectedProcedure
     .input(
@@ -222,7 +222,21 @@ export const reportRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input: { reportId }, ctx }) => {
-      return getReportById(reportId);
+      const report = await getReportById(reportId);
+      if (!report) {
+        return null;
+      }
+
+      const access = await getProjectAccess({
+        userId: ctx.session.userId,
+        projectId: report.projectId,
+      });
+
+      if (!access) {
+        throw TRPCAccessError('You do not have access to this project');
+      }
+
+      return report;
     }),
   updateLayout: protectedProcedure
     .input(
@@ -305,6 +319,7 @@ export const reportRouter = createTRPCRouter({
         where: {
           report: {
             dashboardId: dashboardId,
+            projectId: projectId,
           },
         },
         include: {
@@ -334,6 +349,7 @@ export const reportRouter = createTRPCRouter({
         where: {
           report: {
             dashboardId: dashboardId,
+            projectId: projectId,
           },
         },
       });
