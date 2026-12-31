@@ -90,7 +90,7 @@ function RouteComponent() {
   const projectId = share.projectId;
 
   // Handle password protection
-  if (share.password && !hasAccess) {
+  if (share.hasPassword && !hasAccess) {
     return <ShareEnterPassword shareId={share.id} />;
   }
 

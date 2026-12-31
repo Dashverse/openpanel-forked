@@ -5,7 +5,9 @@ import { zShareOverview } from '@openpanel/validation';
 
 import { hashPassword } from '@openpanel/auth';
 import { z } from 'zod';
-import { TRPCNotFoundError } from '../errors';
+import { getProjectAccess } from '../access';
+import { TRPCAccessError, TRPCNotFoundError } from '../errors';
+import { canViewShare } from '../share-access';
 import { createTRPCRouter, protectedProcedure, publicProcedure } from '../trpc';
 
 const uid = new ShortUniqueId({ length: 6 });
@@ -24,6 +26,18 @@ export const shareRouter = createTRPCRouter({
         ),
     )
     .query(async ({ input, ctx }) => {
+      // By projectId is the dashboard's share settings lookup; the signed-out
+      // share page looks shares up by their id.
+      if ('projectId' in input) {
+        const userId = ctx.session?.userId;
+        const access =
+          userId &&
+          (await getProjectAccess({ projectId: input.projectId, userId }));
+        if (!access) {
+          throw TRPCAccessError('You do not have access to this project');
+        }
+      }
+
       const share = await db.shareOverview.findUnique({
         include: {
           organization: {
@@ -56,9 +70,15 @@ export const shareRouter = createTRPCRouter({
         return null;
       }
 
+      if ('shareId' in input && !share.public) {
+        throw TRPCNotFoundError('Share not found');
+      }
+
+      const { password, ...rest } = share;
       return {
-        ...share,
-        hasAccess: !!ctx.cookies[`shared-overview-${share?.id}`],
+        ...rest,
+        hasPassword: !!password,
+        hasAccess: canViewShare(share, ctx.cookies),
       };
     }),
   createOverview: protectedProcedure

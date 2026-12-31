@@ -54,8 +54,13 @@ vi.mock('@openpanel/telemetry', () => ({
   withQueryContext: (_ctx: unknown, fn: () => unknown) => fn(),
 }));
 
+process.env.COOKIE_SECRET = 'test-cookie-secret';
+
 const { overviewRouter } = await import('./routers/overview');
 const { referenceRouter } = await import('./routers/reference');
+const { eventRouter } = await import('./routers/event');
+const { shareRouter } = await import('./routers/share');
+const { createShareAccessToken } = await import('./share-access');
 
 function ctx({
   userId = null,
@@ -112,20 +117,59 @@ describe('projectReadAccess', () => {
     ).resolves.toBe(7);
   });
 
-  it('needs the share sign-in cookie when the share has a password', async () => {
+  it('needs a valid share sign-in cookie when the share has a password', async () => {
     mocks.findShare.mockResolvedValue({
       id: 's1',
       public: true,
       password: 'hash',
     });
+    const cookie = createShareAccessToken({ id: 's1', password: 'hash' });
     await expect(
       overview().liveVisitors({ projectId: 'p' }),
     ).rejects.toMatchObject(unauthorized);
+    for (const value of ['1', `${cookie}x`, cookie.split('.')[1]!]) {
+      await expect(
+        overview(
+          ctx({ cookies: { 'shared-overview-s1': value } }),
+        ).liveVisitors({ projectId: 'p' }),
+      ).rejects.toMatchObject(unauthorized);
+    }
     await expect(
-      overview(ctx({ cookies: { 'shared-overview-s1': '1' } })).liveVisitors({
-        projectId: 'p',
-      }),
+      overview(ctx({ cookies: { 'shared-overview-s1': cookie } })).liveVisitors(
+        { projectId: 'p' },
+      ),
     ).resolves.toBe(7);
+  });
+
+  it('rejects a share cookie issued before the password changed', async () => {
+    mocks.findShare.mockResolvedValue({
+      id: 's1',
+      public: true,
+      password: 'new-hash',
+    });
+    const cookie = createShareAccessToken({ id: 's1', password: 'old-hash' });
+    await expect(
+      overview(ctx({ cookies: { 'shared-overview-s1': cookie } })).liveVisitors(
+        { projectId: 'p' },
+      ),
+    ).rejects.toMatchObject(unauthorized);
+  });
+
+  it('rejects an expired share cookie', async () => {
+    mocks.findShare.mockResolvedValue({
+      id: 's1',
+      public: true,
+      password: 'hash',
+    });
+    const cookie = createShareAccessToken(
+      { id: 's1', password: 'hash' },
+      Date.now() - 8 * 24 * 60 * 60 * 1000,
+    );
+    await expect(
+      overview(ctx({ cookies: { 'shared-overview-s1': cookie } })).liveVisitors(
+        { projectId: 'p' },
+      ),
+    ).rejects.toMatchObject(unauthorized);
   });
 
   it('lets a signed-in member through without looking up a share', async () => {
@@ -172,5 +216,70 @@ describe('projectReadAccess', () => {
         .getChartReferences({ projectId: 'dashreels', range: '7d' }),
     ).rejects.toMatchObject(unauthorized);
     expect(mocks.findReferences).not.toHaveBeenCalled();
+  });
+});
+
+describe('event.bots', () => {
+  it('refuses a signed-out caller when the share is not public', async () => {
+    mocks.findShare.mockResolvedValue({
+      id: 's1',
+      public: false,
+      password: null,
+    });
+    await expect(
+      eventRouter.createCaller(ctx()).bots({ projectId: 'p' }),
+    ).rejects.toMatchObject(unauthorized);
+  });
+});
+
+describe('share.overview', () => {
+  const row = {
+    id: 's1',
+    projectId: 'p',
+    organizationId: 'o',
+    public: true,
+    password: 'hash',
+    organization: { name: 'Org' },
+    project: { name: 'Project' },
+  };
+
+  it('never returns the password hash', async () => {
+    mocks.findShare.mockResolvedValue(row);
+    const result = await shareRouter
+      .createCaller(ctx())
+      .overview({ shareId: 's1' });
+    expect(result).not.toHaveProperty('password');
+    expect(result).toMatchObject({ hasPassword: true, hasAccess: false });
+  });
+
+  it('reports access only for a valid sign-in cookie', async () => {
+    mocks.findShare.mockResolvedValue(row);
+    const cookie = createShareAccessToken({ id: 's1', password: 'hash' });
+    const result = await shareRouter
+      .createCaller(ctx({ cookies: { 'shared-overview-s1': cookie } }))
+      .overview({ shareId: 's1' });
+    expect(result).toMatchObject({ hasAccess: true });
+  });
+
+  it('hides a share that is not public', async () => {
+    mocks.findShare.mockResolvedValue({ ...row, public: false });
+    await expect(
+      shareRouter.createCaller(ctx()).overview({ shareId: 's1' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('needs project access to look a share up by project', async () => {
+    mocks.findShare.mockResolvedValue(row);
+    await expect(
+      shareRouter.createCaller(ctx()).overview({ projectId: 'p' }),
+    ).rejects.toMatchObject(unauthorized);
+    expect(mocks.findShare).not.toHaveBeenCalled();
+
+    mocks.getProjectAccess.mockResolvedValue(true);
+    await expect(
+      shareRouter
+        .createCaller(ctx({ userId: 'u1' }))
+        .overview({ projectId: 'p' }),
+    ).resolves.toMatchObject({ id: 's1', hasPassword: true });
   });
 });

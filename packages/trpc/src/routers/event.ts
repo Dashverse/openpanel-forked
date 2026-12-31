@@ -24,9 +24,12 @@ import {
 } from '@openpanel/validation';
 
 import { clone } from 'ramda';
-import { getProjectAccess } from '../access';
-import { TRPCAccessError } from '../errors';
-import { createTRPCRouter, protectedProcedure, publicProcedure } from '../trpc';
+import {
+  createTRPCRouter,
+  projectReadAccess,
+  protectedProcedure,
+  publicProcedure,
+} from '../trpc';
 
 export const eventRouter = createTRPCRouter({
   updateEventMeta: protectedProcedure
@@ -253,27 +256,8 @@ export const eventRouter = createTRPCRouter({
         limit: z.number().default(8),
       }),
     )
-    .query(async ({ input: { projectId, cursor, limit }, ctx }) => {
-      if (ctx.session.userId) {
-        const access = await getProjectAccess({
-          projectId,
-          userId: ctx.session.userId,
-        });
-        if (!access) {
-          throw TRPCAccessError('You do not have access to this project');
-        }
-      } else {
-        const share = await db.shareOverview.findFirst({
-          where: {
-            projectId,
-          },
-        });
-
-        if (!share) {
-          throw TRPCAccessError('You do not have access to this project');
-        }
-      }
-
+    .use(projectReadAccess)
+    .query(async ({ input: { projectId, cursor, limit } }) => {
       const [events, counts] = await Promise.all([
         chQuery<{
           id: string;
