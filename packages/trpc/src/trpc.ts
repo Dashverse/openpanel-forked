@@ -15,6 +15,7 @@ import {
 } from '@trpc-limiter/redis';
 import { getOrganizationAccess, getProjectAccess } from './access';
 import { TRPCAccessError } from './errors';
+import { canViewShare } from './share-access';
 
 export const rateLimitMiddleware = ({
   max,
@@ -221,7 +222,7 @@ export const protectedProcedure = t.procedure
 // only so the signed-out share page (/share/overview/$shareId) can call them;
 // everyone else needs access to the project. A signed-out caller is let in
 // only when the project's share is public and, if it has a password, the
-// share's sign-in cookie is set — the same gate the share page shows.
+// share's signed sign-in cookie is valid — the same gate the share page shows.
 // Use it after .input() and BEFORE any cache middleware: a cache hit
 // short-circuits everything after it.
 export const projectReadAccess = t.middleware(async ({ ctx, input, next }) => {
@@ -235,10 +236,7 @@ export const projectReadAccess = t.middleware(async ({ ctx, input, next }) => {
     where: { projectId },
     select: { id: true, public: true, password: true },
   });
-  const shareOpen =
-    !!share?.public &&
-    (!share.password || !!ctx.cookies?.[`shared-overview-${share.id}`]);
-  if (!shareOpen) {
+  if (!canViewShare(share, ctx.cookies)) {
     throw TRPCAccessError('You do not have access to this project');
   }
 

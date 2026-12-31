@@ -82,6 +82,10 @@ Ports: **Dashboard** http://localhost:3000 · **API** http://localhost:3333 ·
 - **tRPC procedures:** `publicProcedure` (no auth) vs `protectedProcedure`
   (auth → access → logging → sessionScope). Access control lives in `@openpanel/db`.
   Redis per-procedure caching; chart queries use 1h staleTime in React Query.
+- **Signed-out share access** goes through `projectReadAccess` /
+  `canViewShare` (`packages/trpc/src/share-access.ts`), which verifies the
+  signed `shared-overview-<id>` cookie. Never treat the cookie's presence as
+  access, and never return `shareOverview.password` to clients.
 - **Redux in the dashboard holds only chart-builder state**; all server state
   goes through React Query / tRPC. tRPC client sends `credentials: 'include'`
   (cookie auth) — verify CORS / `DASHBOARD_URL` cookie domain if auth breaks.

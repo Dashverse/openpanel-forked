@@ -37,6 +37,11 @@ import {
 import { z } from 'zod';
 import { TRPCAccessError, TRPCNotFoundError } from '../errors';
 import {
+  SHARE_ACCESS_MAX_AGE_SECONDS,
+  createShareAccessToken,
+  shareAccessCookieName,
+} from '../share-access';
+import {
   createTRPCRouter,
   publicProcedure,
   rateLimitMiddleware,
@@ -418,10 +423,14 @@ export const authRouter = createTRPCRouter({
         throw TRPCAccessError('Incorrect password');
       }
 
-      ctx.setCookie(`shared-overview-${shareId}`, '1', {
-        maxAge: 60 * 60 * 24 * 7,
-        ...COOKIE_OPTIONS,
-      });
+      ctx.setCookie(
+        shareAccessCookieName(share.id),
+        createShareAccessToken({ id: share.id, password: share.password }),
+        {
+          maxAge: SHARE_ACCESS_MAX_AGE_SECONDS,
+          ...COOKIE_OPTIONS,
+        },
+      );
 
       return true;
     }),
