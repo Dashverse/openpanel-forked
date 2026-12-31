@@ -94,6 +94,9 @@ Ports: **Dashboard** http://localhost:3000 · **API** http://localhost:3333 ·
   self-hosting compose templates reference `lindesvard/*` on Docker Hub — adjust
   image refs if self-hosting this fork (see [deployment.md](docs/deployment.md)).
 - **Pre-push hook runs typecheck + test**; override with `SKIP_HOOKS=1`.
+- **Replay player:** keep the rrweb-player options in
+  `replayPlayerOptions` (`apps/start/src/components/sessions/replay/replay-utils.ts`)
+  and never set `UNSAFE_replayCanvas` — it allows scripts in the replay iframe.
 
 ## Where to look
 
